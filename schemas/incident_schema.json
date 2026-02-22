@@ -1,0 +1,669 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dot.gov/cargo-theft/schemas/incident/v1.0",
+  "title": "Cargo Theft Incident Record",
+  "description": "Unified schema for cargo theft incident data collected from NIBRS, carrier surveys, insurance claims, voluntary reports, and industry databases. Designed to accommodate varying levels of detail across sources while maintaining analytical consistency.",
+  "type": "object",
+  "required": [
+    "incident_id",
+    "source",
+    "report_date",
+    "incident_date",
+    "location",
+    "theft_classification",
+    "victim",
+    "reporting",
+    "metadata"
+  ],
+  "properties": {
+    "incident_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for this incident record, assigned upon ingestion into the unified database."
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "nibrs",
+        "carrier_survey",
+        "insurance_claim",
+        "voluntary_report",
+        "industry_database"
+      ],
+      "description": "The primary data source from which this incident record originated."
+    },
+    "source_record_id": {
+      "type": ["string", "null"],
+      "description": "Original record identifier from the source system (e.g., NIBRS incident number, CargoNet case ID, insurance claim number)."
+    },
+    "report_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Date when the incident was reported to the source system (ISO 8601: YYYY-MM-DD)."
+    },
+    "incident_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Date when the cargo theft occurred or was discovered (ISO 8601: YYYY-MM-DD)."
+    },
+    "incident_time": {
+      "type": ["string", "null"],
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$",
+      "description": "Approximate time of theft in 24-hour format (HH:MM or HH:MM:SS). Null when time is unknown, which is common for thefts discovered after the fact."
+    },
+    "incident_end_date": {
+      "type": ["string", "null"],
+      "format": "date",
+      "description": "End date for incidents spanning multiple days (e.g., theft discovered Monday, last known secure Sunday). Null for single-day incidents."
+    },
+    "location": {
+      "$ref": "#/$defs/Location"
+    },
+    "theft_classification": {
+      "$ref": "#/$defs/TheftClassification"
+    },
+    "cargo_items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CargoItem"
+      },
+      "minItems": 0,
+      "description": "Array of stolen cargo items. Supports multiple commodities per incident for partial load thefts. May be empty for aggregate insurance data where only total value is known."
+    },
+    "total_estimated_loss": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "description": "Total estimated dollar value of all stolen cargo in this incident. Used when individual item values are unavailable or for aggregate records. Should equal sum of cargo_items[].estimated_stolen_value when item-level data exists."
+    },
+    "vehicle": {
+      "oneOf": [
+        { "$ref": "#/$defs/Vehicle" },
+        { "type": "null" }
+      ],
+      "description": "Vehicle information associated with the theft. Null when vehicle details are unknown or not applicable (e.g., warehouse theft without vehicle involvement)."
+    },
+    "victim": {
+      "$ref": "#/$defs/Victim"
+    },
+    "reporting": {
+      "$ref": "#/$defs/Reporting"
+    },
+    "outcome": {
+      "oneOf": [
+        { "$ref": "#/$defs/Outcome" },
+        { "type": "null" }
+      ],
+      "description": "Investigation and recovery outcomes. Null when outcome data is not yet available or not collected by the source."
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Location": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$",
+          "description": "Two-letter USPS state abbreviation (e.g., 'CA', 'TX'). Required for all records."
+        },
+        "state_fips": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{2}$",
+          "description": "Two-digit FIPS state code (e.g., '06' for California, '48' for Texas)."
+        },
+        "county_fips": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{5}$",
+          "description": "Five-digit FIPS county code (state + county, e.g., '06037' for Los Angeles County). Available primarily from NIBRS and geocoded records."
+        },
+        "city": {
+          "type": ["string", "null"],
+          "description": "City or municipality name where the theft occurred."
+        },
+        "zip_code": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{5}(-\\d{4})?$",
+          "description": "Five-digit or ZIP+4 postal code. Available from carrier surveys, insurance claims, and some voluntary reports."
+        },
+        "latitude": {
+          "type": ["number", "null"],
+          "minimum": 24.0,
+          "maximum": 72.0,
+          "description": "Latitude coordinate (WGS84). Range constrained to US territory including Alaska (24.0-72.0). Available from geocoded addresses or GPS-equipped vehicles."
+        },
+        "longitude": {
+          "type": ["number", "null"],
+          "minimum": -180.0,
+          "maximum": -65.0,
+          "description": "Longitude coordinate (WGS84). Range constrained to US territory including Alaska/Hawaii (-180.0 to -65.0). Available from geocoded addresses or GPS-equipped vehicles."
+        },
+        "location_type": {
+          "type": ["string", "null"],
+          "enum": [
+            "truck_stop",
+            "distribution_center",
+            "warehouse",
+            "rail_yard",
+            "port_facility",
+            "staging_area",
+            "en_route",
+            "rest_area",
+            "parking_lot",
+            "intermodal_facility",
+            "drop_lot",
+            "shipper_facility",
+            "receiver_facility",
+            "fuel_station",
+            "weigh_station",
+            "other",
+            null
+          ],
+          "description": "Type of location where the theft occurred. Aligns with CargoNet and industry-standard location categories."
+        },
+        "location_type_other": {
+          "type": ["string", "null"],
+          "description": "Free-text description when location_type is 'other'. Should be null when location_type is any value other than 'other'."
+        },
+        "nibrs_location_code": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{2}$",
+          "description": "NIBRS Data Element 9 (Location Type) two-digit code. Only populated for NIBRS-sourced records. Common codes: 14=Hotel/Motel, 18=Parking Lot/Garage, 19=Rental Storage, 20=Residence, 25=Other, etc."
+        },
+        "highway_route": {
+          "type": ["string", "null"],
+          "description": "Highway or route designation for en-route thefts (e.g., 'I-10', 'US-95'). Primarily from carrier reports and voluntary submissions."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Geographic location of the cargo theft incident."
+    },
+    "TheftClassification": {
+      "type": "object",
+      "required": ["theft_type"],
+      "properties": {
+        "theft_type": {
+          "type": "string",
+          "enum": [
+            "straight_theft",
+            "hijacking",
+            "pilferage",
+            "fictitious_pickup",
+            "strategic_fraud",
+            "warehouse_theft",
+            "rail_theft",
+            "facility_burglary",
+            "identity_fraud",
+            "cyber_enabled",
+            "other"
+          ],
+          "description": "Primary classification of the theft method. Categories align with CargoNet and industry-standard typology. 'straight_theft' = theft of entire trailer/container; 'pilferage' = partial theft from within sealed cargo; 'fictitious_pickup' = fraudulent carrier identity used to obtain cargo; 'strategic_fraud' = sophisticated fraud schemes targeting supply chain systems."
+        },
+        "theft_type_other": {
+          "type": ["string", "null"],
+          "description": "Free-text description when theft_type is 'other'."
+        },
+        "attempted_vs_completed": {
+          "type": ["string", "null"],
+          "enum": ["attempted", "completed", null],
+          "description": "Whether the theft was attempted or completed. Maps to NIBRS Data Element 7 (Offense Attempted/Completed)."
+        },
+        "mode": {
+          "type": ["string", "null"],
+          "enum": [
+            "truck",
+            "rail",
+            "maritime",
+            "air",
+            "intermodal",
+            "pipeline",
+            "other",
+            null
+          ],
+          "description": "Transportation mode of the cargo at the time of theft. 'truck' accounts for approximately 85% of cargo theft incidents nationally."
+        },
+        "supply_chain_stage": {
+          "type": ["string", "null"],
+          "enum": [
+            "in_transit",
+            "at_rest_origin",
+            "at_rest_destination",
+            "at_rest_intermediate",
+            "warehouse",
+            "intermodal_transfer",
+            "last_mile",
+            "cross_dock",
+            "other",
+            null
+          ],
+          "description": "Stage in the supply chain where the theft occurred. Critical for identifying vulnerability points."
+        },
+        "modus_operandi": {
+          "type": ["string", "null"],
+          "description": "Free-text narrative of the theft method. Collected primarily from law enforcement reports and voluntary submissions. Useful for identifying emerging trends and organized crime patterns."
+        },
+        "force_used": {
+          "type": ["boolean", "null"],
+          "description": "Whether physical force, weapons, or threats were used during the theft. Distinguishes violent cargo crimes (hijacking) from opportunistic theft."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Classification of the theft type, transportation mode, and supply chain context."
+    },
+    "CargoItem": {
+      "type": "object",
+      "required": ["commodity_description", "estimated_stolen_value"],
+      "properties": {
+        "commodity_type_stcc": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{2,7}$",
+          "description": "Standard Transportation Commodity Code (STCC). 2-7 digit code classifying the commodity. Used by railroads and freight carriers for rate and classification purposes."
+        },
+        "commodity_type_nmfc": {
+          "type": ["string", "null"],
+          "description": "National Motor Freight Classification code. Used by LTL carriers for freight classification. Complements STCC for motor carrier shipments."
+        },
+        "commodity_description": {
+          "type": "string",
+          "description": "Human-readable description of the stolen commodity (e.g., 'consumer electronics — televisions', 'pharmaceutical products — insulin'). Should be specific enough for analysis but not include proprietary product details."
+        },
+        "commodity_category": {
+          "type": ["string", "null"],
+          "enum": [
+            "food_beverage",
+            "electronics",
+            "pharmaceuticals",
+            "metals",
+            "automotive_parts",
+            "clothing_textiles",
+            "household_goods",
+            "industrial_equipment",
+            "building_materials",
+            "chemicals",
+            "alcohol_tobacco",
+            "tobacco_vaping",
+            "personal_care",
+            "medical_devices",
+            "agricultural_products",
+            "fuel_energy",
+            "retail_mixed",
+            "other",
+            null
+          ],
+          "description": "Standardized commodity category for analytical grouping. Aligns with CargoNet's top commodity theft categories and insurance industry classifications."
+        },
+        "nibrs_property_code": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{2}$",
+          "description": "NIBRS Data Element 15 (Property Description) two-digit code. Only populated for NIBRS-sourced records. Common codes: 03=Automobiles, 04=Bicycles, 17=Consumable Goods, 26=Household Goods, 77=Other, etc."
+        },
+        "declared_value": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Declared shipment value from the bill of lading or shipping manifest. May differ significantly from estimated_stolen_value for partial thefts. Available primarily from carrier and insurance records."
+        },
+        "estimated_stolen_value": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Estimated dollar value of the stolen portion of this commodity. Required field — the primary metric for loss quantification. Valuation method may vary by source (wholesale, retail, replacement cost)."
+        },
+        "valuation_method": {
+          "type": ["string", "null"],
+          "enum": [
+            "wholesale",
+            "retail",
+            "replacement_cost",
+            "declared",
+            "insurance_assessed",
+            "unknown",
+            null
+          ],
+          "description": "Method used to determine the estimated_stolen_value. Critical for cross-source comparisons since valuation methods differ substantially."
+        },
+        "estimated_recovered_value": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Estimated dollar value of cargo recovered for this commodity. Null when recovery status is unknown."
+        },
+        "unit_of_measure": {
+          "type": ["string", "null"],
+          "description": "Unit of measure for quantity (e.g., 'pallets', 'cases', 'pounds', 'each'). Varies by commodity type."
+        },
+        "quantity_stolen": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Quantity of cargo stolen in the specified unit_of_measure. Null when quantity is unknown or not applicable."
+        },
+        "quantity_recovered": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Quantity of cargo recovered in the specified unit_of_measure."
+        },
+        "hazmat": {
+          "type": ["boolean", "null"],
+          "description": "Whether the stolen cargo included hazardous materials. Relevant for public safety response and regulatory reporting."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Individual cargo item stolen in the incident. Multiple items support partial-load thefts involving different commodity types."
+    },
+    "Vehicle": {
+      "type": "object",
+      "properties": {
+        "vehicle_type": {
+          "type": ["string", "null"],
+          "enum": [
+            "tractor_trailer",
+            "straight_truck",
+            "container",
+            "rail_car",
+            "van",
+            "box_truck",
+            "flatbed",
+            "tanker",
+            "refrigerated",
+            "other",
+            null
+          ],
+          "description": "Type of vehicle or conveyance involved in the theft."
+        },
+        "vehicle_stolen": {
+          "type": ["boolean", "null"],
+          "description": "Whether the vehicle/tractor itself was stolen along with the cargo."
+        },
+        "vehicle_recovered": {
+          "type": ["boolean", "null"],
+          "description": "Whether the stolen vehicle was subsequently recovered. Null if vehicle was not stolen."
+        },
+        "trailer_number": {
+          "type": ["string", "null"],
+          "description": "Trailer identification number. Useful for tracking and recovery. Should be anonymized in published datasets."
+        },
+        "trailer_type": {
+          "type": ["string", "null"],
+          "description": "Specific trailer type (e.g., 'dry van 53ft', 'reefer 48ft', 'chassis'). More granular than vehicle_type for motor carrier incidents."
+        },
+        "seal_intact": {
+          "type": ["boolean", "null"],
+          "description": "Whether the trailer/container seal was found intact after theft discovery. Indicates whether cargo was accessed in transit. Key indicator for pilferage vs. whole-load theft."
+        },
+        "gps_equipped": {
+          "type": ["boolean", "null"],
+          "description": "Whether the vehicle or cargo was equipped with GPS tracking. Relevant for understanding technology adoption in theft prevention."
+        },
+        "security_features": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string",
+            "enum": [
+              "gps_tracker",
+              "electronic_seal",
+              "king_pin_lock",
+              "air_brake_lock",
+              "covert_tracking",
+              "geofencing",
+              "camera_system",
+              "alarm_system",
+              "other"
+            ]
+          },
+          "description": "Security features present on the vehicle or cargo at the time of theft."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Vehicle or conveyance information associated with the cargo theft."
+    },
+    "Victim": {
+      "type": "object",
+      "required": ["victim_type"],
+      "properties": {
+        "victim_type": {
+          "type": "string",
+          "enum": [
+            "carrier",
+            "shipper",
+            "receiver",
+            "3pl",
+            "broker",
+            "warehouse",
+            "intermodal_operator",
+            "other"
+          ],
+          "description": "Primary role of the victim in the supply chain. Determines which party bears the direct loss. Multiple parties may be affected, but this captures the primary reporting victim."
+        },
+        "victim_type_other": {
+          "type": ["string", "null"],
+          "description": "Free-text description when victim_type is 'other'."
+        },
+        "carrier_usdot": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{1,8}$",
+          "description": "FMCSA USDOT number for the carrier involved. Key join field to FMCSA SAFER data for carrier size, safety rating, and operating authority. Should be anonymized in published datasets."
+        },
+        "carrier_mc_number": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{1,7}$",
+          "description": "FMCSA Motor Carrier (MC) number. Alternative identifier for interstate carriers."
+        },
+        "carrier_size": {
+          "type": ["string", "null"],
+          "enum": ["small", "medium", "large", null],
+          "description": "Carrier fleet size category. Small = fewer than 50 power units; Medium = 50-500 power units; Large = more than 500 power units. Derived from FMCSA registration data when USDOT number is available."
+        },
+        "industry_naics": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{2,6}$",
+          "description": "North American Industry Classification System code for the shipper or primary victim business. Enables analysis of which industries are most targeted."
+        },
+        "multiple_victims": {
+          "type": ["boolean", "null"],
+          "description": "Whether the incident involved multiple victim entities (e.g., carrier and shipper both sustaining losses)."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Information about the primary victim of the cargo theft."
+    },
+    "Reporting": {
+      "type": "object",
+      "required": ["reported_to_law_enforcement"],
+      "properties": {
+        "reported_to_law_enforcement": {
+          "type": "boolean",
+          "description": "Whether the incident was reported to any law enforcement agency. Critical for understanding the dark figure of cargo crime."
+        },
+        "law_enforcement_case_number": {
+          "type": ["string", "null"],
+          "description": "Law enforcement case or report number. Should be anonymized in published datasets."
+        },
+        "law_enforcement_agency_ori": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Z]{2}\\d{7}$",
+          "description": "NIBRS Originating Agency Identifier (ORI) — 9-character code identifying the reporting law enforcement agency. Only populated for NIBRS-sourced records."
+        },
+        "law_enforcement_agency_name": {
+          "type": ["string", "null"],
+          "description": "Name of the law enforcement agency that took the report."
+        },
+        "nibrs_offense_codes": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string",
+            "enum": [
+              "120",
+              "220",
+              "23D",
+              "23F",
+              "23H",
+              "240",
+              "26A",
+              "26B",
+              "26C",
+              "26E",
+              "210",
+              "270",
+              "510"
+            ]
+          },
+          "description": "NIBRS UCR offense code(s) associated with this incident. Cargo theft is flagged via Data Element 2A and can involve multiple offense codes. Valid codes per the NIBRS Cargo Theft Addendum: 120=Robbery, 220=Burglary/B&E, 23D=Theft From Building, 23F=Theft From Motor Vehicle, 23H=All Other Larceny, 240=Motor Vehicle Theft, 26A=False Pretenses/Swindle, 26B=Credit Card/ATM Fraud, 26C=Impersonation, 26E=Wire Fraud, 210=Extortion/Blackmail, 270=Embezzlement, 510=Bribery."
+        },
+        "nibrs_cargo_theft_flag": {
+          "type": ["string", "null"],
+          "enum": ["Y", "N", null],
+          "description": "NIBRS Data Element 2A — whether this incident was flagged as cargo theft in the NIBRS submission. Only applicable to NIBRS-sourced records."
+        },
+        "insurance_claim_filed": {
+          "type": ["boolean", "null"],
+          "description": "Whether an insurance claim was filed for this incident."
+        },
+        "insurance_claim_amount": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Dollar amount of the insurance claim filed. May differ from estimated_stolen_value."
+        },
+        "insurance_claim_status": {
+          "type": ["string", "null"],
+          "enum": ["pending", "approved", "denied", "settled", "withdrawn", null],
+          "description": "Current status of the insurance claim."
+        },
+        "reported_to_cargonet": {
+          "type": ["boolean", "null"],
+          "description": "Whether the incident was reported to CargoNet (Verisk)."
+        },
+        "reported_to_nicb": {
+          "type": ["boolean", "null"],
+          "description": "Whether the incident was reported to the National Insurance Crime Bureau."
+        },
+        "reported_to_fmcsa": {
+          "type": ["boolean", "null"],
+          "description": "Whether the incident was reported to the Federal Motor Carrier Safety Administration."
+        },
+        "days_to_report": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Number of days between incident_date and report_date. Computed field useful for analyzing reporting delays."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Reporting and filing information across law enforcement, insurance, and industry databases."
+    },
+    "Outcome": {
+      "type": "object",
+      "properties": {
+        "cargo_recovered": {
+          "type": ["boolean", "null"],
+          "description": "Whether any stolen cargo was recovered."
+        },
+        "recovery_percentage": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Estimated percentage of stolen cargo value that was recovered (0-100). Null when recovery status is unknown."
+        },
+        "recovery_date": {
+          "type": ["string", "null"],
+          "format": "date",
+          "description": "Date when cargo was recovered. Null if not recovered or date unknown."
+        },
+        "days_to_recovery": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Number of days between incident_date and recovery_date. Computed field for analyzing recovery timelines."
+        },
+        "arrests_made": {
+          "type": ["boolean", "null"],
+          "description": "Whether any arrests were made in connection with this incident."
+        },
+        "number_of_arrests": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Total number of arrests made in connection with this incident."
+        },
+        "prosecution_initiated": {
+          "type": ["boolean", "null"],
+          "description": "Whether criminal prosecution was initiated."
+        },
+        "organized_crime_suspected": {
+          "type": ["boolean", "null"],
+          "description": "Whether organized criminal activity was suspected. Important for understanding the sophistication and scale of cargo theft operations."
+        },
+        "cross_border": {
+          "type": ["boolean", "null"],
+          "description": "Whether the theft involved cross-border or international elements (e.g., stolen cargo moved across US borders)."
+        },
+        "insider_involvement": {
+          "type": ["boolean", "null"],
+          "description": "Whether an insider (employee, contractor, or someone with authorized access) was suspected or confirmed to be involved."
+        },
+        "nibrs_clearance_code": {
+          "type": ["string", "null"],
+          "enum": ["A", "B", "C", "D", "E", "N", null],
+          "description": "NIBRS Data Element 4 (Cleared Exceptionally). A=Death of offender, B=Prosecution declined, C=Juvenile/no custody, D=Victim refused to cooperate, E=Extradition denied, N=Not applicable. Only for NIBRS-sourced records."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Investigation outcomes, recovery, and enforcement actions."
+    },
+    "Metadata": {
+      "type": "object",
+      "required": ["data_quality_flag", "created_at", "updated_at"],
+      "properties": {
+        "data_quality_flag": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "unverified",
+            "imputed",
+            "estimated",
+            "aggregate"
+          ],
+          "description": "Quality classification for this record. 'verified' = cross-referenced across multiple sources; 'unverified' = single source, not independently confirmed; 'imputed' = some fields statistically imputed from incomplete data; 'estimated' = values are estimates rather than direct observations; 'aggregate' = record represents aggregated data (e.g., insurance claim covering multiple incidents)."
+        },
+        "confidence_score": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Data quality confidence score (0.0-1.0) based on source reliability, field completeness, and cross-validation results. Computed during data integration."
+        },
+        "fields_imputed": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          },
+          "description": "List of field names that were imputed rather than directly reported. Enables analysts to assess which values are observed vs. estimated."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when this record was created in the unified database (ISO 8601)."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when this record was last modified (ISO 8601)."
+        },
+        "ingestion_batch_id": {
+          "type": ["string", "null"],
+          "description": "Identifier for the data ingestion batch that created or last updated this record. Enables traceability to specific data loads."
+        },
+        "duplicate_flag": {
+          "type": ["boolean", "null"],
+          "description": "Whether this record has been flagged as a potential duplicate of another record. Incidents reported to multiple sources may generate duplicate records."
+        },
+        "duplicate_of": {
+          "type": ["string", "null"],
+          "format": "uuid",
+          "description": "incident_id of the primary record if this record is a confirmed duplicate."
+        },
+        "notes": {
+          "type": ["string", "null"],
+          "description": "Free-text notes about this record, including data quality observations, analyst annotations, or source-specific context."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Record metadata including data quality indicators, provenance, and administrative timestamps."
+    }
+  }
+}
